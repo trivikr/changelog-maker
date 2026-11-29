@@ -49,8 +49,9 @@ function organiseCommits (argv, list) {
 
 export async function commitToList (ghId, argv) {
   const refcmd = argv.a || argv.all ? 'git rev-list --max-parents=0 HEAD' : 'git rev-list --max-count=1 {{ref}}'
-  const _startrefcmd = replace(refcmd, { ref: argv['start-ref'] || defaultRef })
-  const _endrefcmd = argv['end-ref'] && replace(refcmd, { ref: argv['end-ref'] })
+  // Refs are passed via env so the shell never interprets their contents
+  const _startrefcmd = replace(refcmd, { ref: argv['start-ref'] ? '--end-of-options "$START_REF"' : defaultRef })
+  const _endrefcmd = argv['end-ref'] && replace(refcmd, { ref: '--end-of-options "$END_REF"' })
   const _sincecmd = replace(commitdatecmd, { refcmd: _startrefcmd })
   const _untilcmd = argv['end-ref'] ? replace(commitdatecmd, { refcmd: _endrefcmd }) : untilcmd
   const _gitcmd = replace(gitcmd, { sincecmd: _sincecmd, untilcmd: _untilcmd })
@@ -61,7 +62,8 @@ export async function commitToList (ghId, argv) {
   debug('%s', _gitcmd)
 
   let commitList = []
-  const child = spawn(_gitcmd, { shell: true, stdio: ['ignore', 'pipe', 'inherit'] })
+  const env = { ...process.env, START_REF: argv['start-ref'] || '', END_REF: argv['end-ref'] || '' }
+  const child = spawn(_gitcmd, { shell: true, env, stdio: ['ignore', 'pipe', 'inherit'] })
   const [[code, signal]] = await Promise.all([
     once(child, 'close'),
     pipeline(

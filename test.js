@@ -3,9 +3,12 @@
 
 import { dirname, join } from 'path'
 import { execSync } from 'child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { styleText } from 'node:util'
+import { commitToList } from './commit-to-list.js'
 import { commitToOutput, formatType } from './commit-to-output.js'
 import { forEachConcurrent } from './for-each-concurrent.js'
 import { isReleaseCommit } from './groups.js'
@@ -16,6 +19,22 @@ function exec (args) {
   const stdout = execSync(`"${process.execPath}" ${join(__dirname, 'changelog-maker.js')} ${args}`).toString()
 
   return stdout
+}
+
+for (const ref of ['start-ref', 'end-ref']) {
+  test(`test ${ref} is not interpreted by the shell`, async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'changelog-maker-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const ghId = { user: 'nodejs', repo: 'changelog-maker' }
+
+    for (const payload of [`$(touch ${join(dir, 'a')})`, `\`touch ${join(dir, 'b')}\``, `--output=${join(dir, 'c')}`]) {
+      await commitToList(ghId, { [ref]: payload }).catch(() => {})
+    }
+
+    assert.ok(!existsSync(join(dir, 'a')), '$(...) was executed')
+    assert.ok(!existsSync(join(dir, 'b')), 'backticks were executed')
+    assert.ok(!existsSync(join(dir, 'c')), 'ref was parsed as a git option')
+  })
 }
 
 test('test basic commit block', () => {
